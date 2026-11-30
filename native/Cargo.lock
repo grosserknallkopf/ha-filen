@@ -918,7 +918,7 @@ dependencies = [
 [[package]]
 name = "filen-macros"
 version = "0.2.0"
-source = "git+https://github.com/FilenCloudDienste/filen-rs?rev=dbd979a5f815f86e0f3c7c2637fa6a2c672fb17e#dbd979a5f815f86e0f3c7c2637fa6a2c672fb17e"
+source = "git+https://github.com/FilenCloudDienste/filen-rs?rev=f3460ed56f8fb13a9dcfac3b2a748c0836e29603#f3460ed56f8fb13a9dcfac3b2a748c0836e29603"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -941,8 +941,8 @@ dependencies = [
 
 [[package]]
 name = "filen-sdk-rs"
-version = "0.5.35"
-source = "git+https://github.com/FilenCloudDienste/filen-rs?rev=dbd979a5f815f86e0f3c7c2637fa6a2c672fb17e#dbd979a5f815f86e0f3c7c2637fa6a2c672fb17e"
+version = "0.5.40"
+source = "git+https://github.com/FilenCloudDienste/filen-rs?rev=f3460ed56f8fb13a9dcfac3b2a748c0836e29603#f3460ed56f8fb13a9dcfac3b2a748c0836e29603"
 dependencies = [
  "aes-gcm",
  "argon2",
@@ -1035,7 +1035,7 @@ dependencies = [
 [[package]]
 name = "filen-types"
 version = "0.2.0"
-source = "git+https://github.com/FilenCloudDienste/filen-rs?rev=dbd979a5f815f86e0f3c7c2637fa6a2c672fb17e#dbd979a5f815f86e0f3c7c2637fa6a2c672fb17e"
+source = "git+https://github.com/FilenCloudDienste/filen-rs?rev=f3460ed56f8fb13a9dcfac3b2a748c0836e29603#f3460ed56f8fb13a9dcfac3b2a748c0836e29603"
 dependencies = [
  "base64 0.22.1",
  "blake3",
@@ -1974,7 +1974,7 @@ checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 [[package]]
 name = "microthumb"
 version = "0.1.0"
-source = "git+https://github.com/FilenCloudDienste/filen-rs?rev=dbd979a5f815f86e0f3c7c2637fa6a2c672fb17e#dbd979a5f815f86e0f3c7c2637fa6a2c672fb17e"
+source = "git+https://github.com/FilenCloudDienste/filen-rs?rev=f3460ed56f8fb13a9dcfac3b2a748c0836e29603#f3460ed56f8fb13a9dcfac3b2a748c0836e29603"
 dependencies = [
  "gif 0.13.3",
  "image",
