@@ -125,7 +125,8 @@ jobs:
       - name: Facade tests against the published wheel
         run: |
           python3 -m pip install --upgrade pip
-          python3 -m pip install --no-deps dist/*manylinux*x86_64.whl pytest pytest-asyncio pytest-timeout
+          python3 -m pip install --no-deps dist/*manylinux*x86_64.whl
+          python3 -m pip install pytest pytest-asyncio pytest-timeout
           python3 -m pip install -e aiofilen --no-deps
           python3 -m pytest aiofilen/tests -q --timeout 120
 
