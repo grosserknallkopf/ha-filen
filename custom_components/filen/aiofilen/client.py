@@ -476,10 +476,25 @@ class _ProgressAdapter:
         self._loop = loop
 
     def on_progress(self, bytes_uploaded: int) -> None:
+        # The source callback normally arrives from the native reader thread,
+        # but the final update is emitted by FilenClient.upload on the event
+        # loop itself. Calling it directly in that case makes the completed
+        # value observable before upload() returns; scheduling it would leave
+        # a race with the caller inspecting its progress state immediately.
         try:
-            self._loop.call_soon_threadsafe(self._callback, int(bytes_uploaded))
+            if asyncio.get_running_loop() is self._loop:
+                self._callback(int(bytes_uploaded))
+            else:
+                self._loop.call_soon_threadsafe(self._callback, int(bytes_uploaded))
         except RuntimeError:
-            pass
+            # get_running_loop() raises on the native worker thread; enqueue
+            # there unless the Home Assistant loop has already shut down.
+            try:
+                self._loop.call_soon_threadsafe(
+                    self._callback, int(bytes_uploaded)
+                )
+            except RuntimeError:
+                pass
 
 
 class DownloadStream:
