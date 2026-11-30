@@ -37,9 +37,10 @@ use tokio_util::sync::PollSender;
 
 uniffi::setup_scaffolding!();
 
-/// One 1 MiB prefetch slot. Four slots keep a transfer moving without letting a
-/// slow Python consumer pull an unbounded amount of plaintext into memory.
-const TRANSFER_CHANNEL: usize = 4;
+/// One 1 MiB prefetch slot. Eight slots keep the SDK's chunk transfers fed
+/// without letting a slow Python consumer pull an unbounded amount of
+/// plaintext into memory.
+const TRANSFER_CHANNEL: usize = 8;
 const READ_CHUNK: usize = 1024 * 1024;
 
 // --------------------------------------------------------------------- errors
@@ -250,11 +251,15 @@ pub struct SdkClient {
 impl SdkClient {
     #[uniffi::constructor]
     pub fn from_credentials(credentials: Credentials) -> Result<Arc<Self>, SdkError> {
-        // Backups are uploaded as 1 MiB chunks. The SDK default of 16 simultaneous
-        // transfers can create aggressive bursts on constrained HA hosts and home
-        // routers; Fritz!Box telemetry showed bursts followed by long idle periods.
-        // Limit this to four in-flight chunks while retaining some transfer overlap.
-        let config = ClientConfig::default().with_concurrency(4);
+        // Backups are uploaded as 1 MiB chunks, so the SDK's default of 16
+        // simultaneous transfers is 16 MiB in flight, within the budget it
+        // already assumes. An earlier build capped this at four to chase
+        // burst-and-stall telemetry, but the stalls came from the Python
+        // producer queueing arbitrarily small source chunks, not from
+        // concurrency; the producer now coalesces into full 1 MiB pieces.
+        // Restoring the default keeps high-latency links from becoming
+        // round-trip bound.
+        let config = ClientConfig::default();
         let unauth = UnauthClient::from_config(config).map_err(map_error)?;
         let auth_info = if credentials.auth_version == 3 {
             credentials

@@ -96,10 +96,43 @@ jobs:
           python3 -m pip install --no-deps dist/*manylinux*x86_64.whl
           python3 -c 'import filen_sdk_native as sdk; assert all(hasattr(sdk, name) for name in ("Credentials", "SourceRead", "SdkClient", "login"))'
 
+  compat:
+    name: SDK compatibility
+    needs: [wheels]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: nightly-2026-02-20
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native
+      - name: Bridge tests
+        working-directory: native
+        run: cargo test --lib --locked
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.14"
+      - name: Wheel contents and public API
+        run: python3 native/verify_wheels.py dist/*.whl
+      - name: Facade tests against the published wheel
+        run: |
+          python3 -m pip install --upgrade pip
+          python3 -m pip install --no-deps dist/*manylinux*x86_64.whl pytest pytest-asyncio pytest-timeout
+          python3 -m pip install -e aiofilen --no-deps
+          python3 -m pytest aiofilen/tests -q --timeout 120
+
   publish:
     name: Publish to PyPI
     if: github.ref_type == 'tag' || inputs.publish
-    needs: [verify]
+    needs: [verify, compat]
     runs-on: ubuntu-latest
     environment: pypi
     permissions:

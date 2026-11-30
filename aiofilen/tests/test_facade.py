@@ -63,6 +63,48 @@ async def test_source_pump_does_not_depend_on_default_executor(
     assert b"".join(chunks) == b"x" * (READ_CHUNK * 5 + 17)
 
 
+async def test_source_coalesces_small_chunks_into_full_read_chunks() -> None:
+    """Small source chunks must not shrink the native read-ahead window.
+
+    The native reader asks for ``READ_CHUNK`` bytes at a time and the queue
+    slot count bounds *items*, not bytes. Queuing a source's small chunks
+    as-is would leave only a few hundred KiB of read-ahead and cap upload
+    throughput, so every piece but the last must be a full chunk.
+    """
+    total = READ_CHUNK * 3 + 1234
+
+    async def stream() -> AsyncIterator[bytes]:
+        piece = b"x" * 8192
+        for _ in range(total // len(piece)):
+            yield piece
+        yield b"x" * (total % len(piece))
+
+    loop = asyncio.get_running_loop()
+    source = _AsyncByteSource(stream(), loop)
+    sizes: list[int] = []
+    received = bytearray()
+    done = asyncio.Event()
+
+    def read_all() -> None:
+        while True:
+            read = source.read(READ_CHUNK)
+            if read.data:
+                sizes.append(len(read.data))
+                received.extend(read.data)
+            elif read.eof:
+                break
+        loop.call_soon_threadsafe(done.set)
+
+    thread = threading.Thread(target=read_all)
+    thread.start()
+    await asyncio.wait_for(done.wait(), timeout=5)
+    thread.join()
+    await source.aclose()
+    assert bytes(received) == b"x" * total
+    assert sizes[:-1] == [READ_CHUNK] * 3
+    assert sizes[-1] == 1234
+
+
 class SdkError(Exception):
     pass
 

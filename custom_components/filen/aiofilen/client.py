@@ -336,20 +336,40 @@ class _AsyncByteSource:
         self._task = loop.create_task(self._pump())
 
     async def _pump(self) -> None:
+        # Coalesce the caller's chunks into full READ_CHUNK pieces. The slots
+        # below bound *pieces*, not bytes, so queueing whatever size the source
+        # happens to yield would let a stream that emits small chunks shrink
+        # the read-ahead to a few hundred KiB and cap the upload: the native
+        # reader wakes every few milliseconds and can only drain the pieces
+        # that fit in the slots. Assembling fixed 1 MiB pieces keeps the
+        # window independent of the source, as the old pure-Python uploader
+        # did before encrypting each chunk.
+        pending = bytearray()
+        start = 0
         try:
             async for chunk in self._stream:
                 if not chunk:
                     continue
-                view = memoryview(chunk)
-                for offset in range(0, len(view), READ_CHUNK):
+                pending += chunk
+                while len(pending) - start >= READ_CHUNK:
                     if self._closed:
                         return
-                    piece = bytes(view[offset : offset + READ_CHUNK])
+                    piece = bytes(pending[start : start + READ_CHUNK])
+                    start += READ_CHUNK
                     await self._slots.acquire()
                     if self._closed:
                         self._slots.release()
                         return
                     self._queue.put(piece)
+                if start:
+                    del pending[:start]
+                    start = 0
+            if pending and not self._closed:
+                await self._slots.acquire()
+                if self._closed:
+                    self._slots.release()
+                    return
+                self._queue.put(bytes(pending))
             self._queue.put(_EOF)
         except asyncio.CancelledError:
             raise

@@ -1,0 +1,66 @@
+# Native SDK bridge
+
+The integration talks to Filen through the official `filen-rs` Rust SDK, wrapped
+by the small UniFFI bridge in `native/` and published to PyPI as
+`filen-sdk-native`. The integration pins an exact version in
+`custom_components/filen/manifest.json`, so Home Assistant installs it when the
+integration starts.
+
+## Stable releases
+
+- Native bridge: `filen-sdk-native==0.1.0`
+- Integration: `0.2.0`, which pins that wheel in `manifest.json`
+
+Publish the native wheel before the integration: Home Assistant installs the
+pinned `filen-sdk-native` at startup, so the wheel must already be on PyPI.
+
+1. Push the native tag first:
+
+   ```bash
+   git tag native-v0.1.0
+   git push origin main native-v0.1.0
+   ```
+
+   The workflow builds and verifies the six glibc/musl wheels for x86_64,
+   aarch64 and armv7, runs the bridge and facade compatibility tests, and only
+   then publishes to PyPI. Confirm `0.1.0` exists on PyPI.
+2. Publish the integration tag:
+
+   ```bash
+   git tag v0.2.0
+   git push origin v0.2.0
+   ```
+
+   `v0.2.0` is the GitHub release HACS/Marketplace installs.
+3. Install/update from HACS or the Marketplace, then restart Home Assistant.
+
+## Automatic SDK updates
+
+`.github/workflows/sdk-update.yaml` runs weekly (and on demand). It resolves the
+current `FilenCloudDienste/filen-rs` default-branch commit, compares it with the
+revision pinned in `native/Cargo.toml`, and, when it differs, updates both the
+`filen-sdk-rs` and `filen-types` revisions and bumps the native and integration
+patch versions (`scripts/bump_sdk_versions.py`). It then runs the compatibility
+gate:
+
+- `cargo test --lib` in `native/` (bridge)
+- `maturin build` plus `native/verify_wheels.py` (wheel contents and API)
+- the `aiofilen` facade tests against the freshly built wheel
+
+Only if all of that passes does it open a pull request with the new revision and
+the refreshed `Cargo.lock`. Merging is the review step. The native release
+workflow runs the same compatibility job again, so a broken SDK can never be
+published to PyPI.
+
+## Test a wheel without PyPI
+
+Release builds are also stored as GitHub Actions artifacts. On a Debian/glibc HA
+Container:
+
+```bash
+pip install filen_sdk_native-0.1.0-*.whl
+```
+
+On Home Assistant OS (Alpine/musl), use the `*-musllinux_*.whl` matching the
+architecture. A manual `pip install` inside the HA container does not persist
+across Home Assistant OS updates; PyPI is the supported route.

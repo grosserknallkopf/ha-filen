@@ -1,0 +1,152 @@
+name: Update Filen SDK
+
+on:
+  schedule:
+    - cron: "0 5 * * 1" # weekly, after the weekly test run
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Upstream filen-rs branch or commit to test
+        required: false
+        default: main
+
+concurrency:
+  group: sdk-update
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  check:
+    name: Resolve upstream revision
+    runs-on: ubuntu-latest
+    outputs:
+      changed: ${{ steps.resolve.outputs.changed }}
+      sha: ${{ steps.resolve.outputs.sha }}
+      short: ${{ steps.resolve.outputs.short }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compare with the pinned revision
+        id: resolve
+        env:
+          REF: ${{ inputs.ref || 'main' }}
+        run: |
+          set -euo pipefail
+          if [[ "$REF" =~ ^[0-9a-f]{40}$ ]]; then
+            sha="$REF"
+          else
+            sha="$(git ls-remote https://github.com/FilenCloudDienste/filen-rs "$REF" | awk 'NR==1 {print $1}')"
+          fi
+          if [ -z "$sha" ]; then
+            echo "could not resolve $REF" >&2
+            exit 1
+          fi
+          current="$(grep -oP 'rev = "\K[0-9a-f]{40}' native/Cargo.toml | head -n1)"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "short=${sha:0:12}" >> "$GITHUB_OUTPUT"
+          if [ "$sha" = "$current" ]; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "Already pinned to $sha"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            echo "Pinned $current, upstream is $sha"
+          fi
+
+  update:
+    name: Test and propose update
+    needs: check
+    if: needs.check.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Pin the new revision and bump versions
+        env:
+          SHA: ${{ needs.check.outputs.sha }}
+        run: |
+          set -euo pipefail
+          python3 scripts/bump_sdk_versions.py --rev "$SHA" | tee version.json
+      - name: Read the new versions
+        id: versions
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+
+          data = json.load(open("version.json"))
+          print(f"native={data['native_version']}")
+          print(f"integration={data['integration_version']}")
+          PY
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: nightly-2026-02-20
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native
+      - name: Bridge tests and refresh the lockfile
+        working-directory: native
+        run: cargo test --lib
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.14"
+      - name: Build the wheel
+        working-directory: native
+        run: |
+          python3 -m pip install --upgrade pip maturin
+          maturin build --out dist
+      - name: Verify wheel contents and public API
+        run: python3 native/verify_wheels.py native/dist/*.whl
+      - name: Facade tests against the new wheel
+        run: |
+          python3 -m pip install native/dist/*.whl pytest pytest-asyncio pytest-timeout
+          python3 -m pip install -e aiofilen --no-deps
+          python3 -m pytest aiofilen/tests -q --timeout 120
+      - name: Integration ships the current library
+        run: |
+          scripts/sync_lib.sh
+          git diff --exit-code custom_components/filen/aiofilen
+      - name: Open pull request
+        if: success()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BASE: ${{ github.event.repository.default_branch }}
+          SHA: ${{ needs.check.outputs.sha }}
+          SHORT: ${{ needs.check.outputs.short }}
+          NATIVE: ${{ steps.versions.outputs.native }}
+          INTEGRATION: ${{ steps.versions.outputs.integration }}
+        run: |
+          set -euo pipefail
+          gh auth setup-git
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          branch="sdk-update/${SHORT}"
+          git checkout -b "$branch"
+          git add native/Cargo.toml native/Cargo.lock native/pyproject.toml \
+            aiofilen/pyproject.toml custom_components/filen/manifest.json
+          git commit -m "Update filen-rs to ${SHORT}"
+          git push -u origin "$branch"
+          existing="$(gh pr list --head "$branch" --json number --jq '.[0].number // empty')"
+          if [ -z "$existing" ]; then
+            cat > pr-body.md <<EOF
+          Automated SDK update to FilenCloudDienste/filen-rs@${SHA}.
+
+          Compatibility gate, all green before this PR was opened:
+
+          - \`cargo test --lib\` (native bridge)
+          - \`maturin build\` plus \`native/verify_wheels.py\`
+          - \`aiofilen\` facade tests against the freshly built wheel
+          - \`scripts/sync_lib.sh\` keeps the vendored copy in sync
+
+          Versions: native \`${NATIVE}\`, integration \`${INTEGRATION}\`.
+
+          Merge, then publish \`native-v${NATIVE}\` before the integration tag.
+          The native release workflow re-runs the same checks before PyPI.
+          EOF
+            gh pr create --base "$BASE" --head "$branch" \
+              --title "Update filen-rs to ${SHORT}" \
+              --body-file pr-body.md
+          fi

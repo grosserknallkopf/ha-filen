@@ -29,6 +29,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: native
+      - name: Bridge tests
+        run: cargo test --lib --locked
+        working-directory: native
       - uses: actions/setup-python@v7.1.0
         with:
           python-version: "3.14"
