@@ -22,6 +22,8 @@ NATIVE_CARGO = ROOT / "native" / "Cargo.toml"
 NATIVE_PYPROJECT = ROOT / "native" / "pyproject.toml"
 AIOFILEN_PYPROJECT = ROOT / "aiofilen" / "pyproject.toml"
 MANIFEST = ROOT / "custom_components" / "filen" / "manifest.json"
+README = ROOT / "README.md"
+NATIVE_DOC = ROOT / "NATIVE.md"
 
 SEMVER = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
 GIT_REV = re.compile(r'rev = "[0-9a-f]{40}"')
@@ -44,6 +46,15 @@ def _read(path: Path) -> str:
 
 def _write(path: Path, text: str) -> None:
     path.write_text(text, encoding="utf-8")
+
+
+def replace_in(path: Path, old: str, new: str) -> None:
+    """Replace ``old`` with ``new`` if the file contains it."""
+    if not path.exists():
+        return
+    text = _read(path)
+    if old in text:
+        _write(path, text.replace(old, new))
 
 
 def update_rev(rev: str) -> None:
@@ -108,6 +119,21 @@ def main() -> None:
     ]
     manifest["version"] = new_integration
     _write(MANIFEST, json.dumps(manifest, indent=2) + "\n")
+
+    # Keep the copy-paste pins and release examples in the docs current.
+    replace_in(README, f"filen-sdk-native=={old_native}", f"filen-sdk-native=={new_native}")
+    replace_in(
+        NATIVE_DOC,
+        f"filen-sdk-native=={old_native}",
+        f"filen-sdk-native=={new_native}",
+    )
+    replace_in(
+        NATIVE_DOC,
+        f"filen_sdk_native-{old_native}-",
+        f"filen_sdk_native-{new_native}-",
+    )
+    replace_in(NATIVE_DOC, old_native, new_native)
+    replace_in(NATIVE_DOC, old_integration, new_integration)
 
     print(
         json.dumps(
