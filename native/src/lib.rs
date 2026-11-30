@@ -251,15 +251,13 @@ pub struct SdkClient {
 impl SdkClient {
     #[uniffi::constructor]
     pub fn from_credentials(credentials: Credentials) -> Result<Arc<Self>, SdkError> {
-        // Backups are uploaded as 1 MiB chunks, so the SDK's default of 16
-        // simultaneous transfers is 16 MiB in flight, within the budget it
-        // already assumes. An earlier build capped this at four to chase
-        // burst-and-stall telemetry, but the stalls came from the Python
-        // producer queueing arbitrarily small source chunks, not from
-        // concurrency; the producer now coalesces into full 1 MiB pieces.
-        // Restoring the default keeps high-latency links from becoming
-        // round-trip bound.
-        let config = ClientConfig::default();
+        // Four concurrent 1 MiB chunk uploads are enough to overlap the
+        // connection latency without overwhelming home routers or the Filen
+        // ingest endpoint. The SDK default of 16 caused requests to fail
+        // mid-backup on real Home Assistant hosts. The Python source still
+        // coalesces small producer pieces into complete chunks, so this cap
+        // does not reintroduce the former small-read throughput bottleneck.
+        let config = ClientConfig::default().with_concurrency(4);
         let unauth = UnauthClient::from_config(config).map_err(map_error)?;
         let auth_info = if credentials.auth_version == 3 {
             credentials
