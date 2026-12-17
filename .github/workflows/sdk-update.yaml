@@ -126,7 +126,8 @@ jobs:
           branch="sdk-update/${SHORT}"
           git checkout -b "$branch"
           git add native/Cargo.toml native/Cargo.lock native/pyproject.toml \
-            aiofilen/pyproject.toml custom_components/filen/manifest.json
+            aiofilen/pyproject.toml custom_components/filen/manifest.json \
+            README.md NATIVE.md
           git commit -m "Update filen-rs to ${SHORT}"
           git push -u origin "$branch"
           existing="$(gh pr list --head "$branch" --json number --jq '.[0].number // empty')"
@@ -146,7 +147,10 @@ jobs:
           Merge, then publish \`native-v${NATIVE}\` before the integration tag.
           The native release workflow re-runs the same checks before PyPI.
           EOF
-            gh pr create --base "$BASE" --head "$branch" \
+            if ! gh pr create --base "$BASE" --head "$branch" \
               --title "Update filen-rs to ${SHORT}" \
-              --body-file pr-body.md
+              --body-file pr-body.md; then
+              echo "::error::Could not open the pull request. The verified branch ${branch} was pushed; enable 'Allow GitHub Actions to create and approve pull requests' in Settings -> Actions -> General -> Workflow permissions, or open a pull request from that branch manually."
+              exit 1
+            fi
           fi
