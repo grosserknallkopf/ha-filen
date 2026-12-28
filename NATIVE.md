@@ -8,8 +8,8 @@ integration starts.
 
 ## Stable releases
 
-- Native bridge: `filen-sdk-native==0.1.2`
-- Integration: `0.2.2`, which pins that wheel in `manifest.json`
+- Native bridge: `filen-sdk-native==0.1.3`
+- Integration: `0.2.3`, which pins that wheel in `manifest.json`
 
 Publish the native wheel before the integration: Home Assistant installs the
 pinned `filen-sdk-native` at startup, so the wheel must already be on PyPI.
@@ -17,21 +17,21 @@ pinned `filen-sdk-native` at startup, so the wheel must already be on PyPI.
 1. Push the native tag first:
 
    ```bash
-   git tag native-v0.1.2
-   git push origin main native-v0.1.2
+   git tag native-v0.1.3
+   git push origin main native-v0.1.3
    ```
 
    The workflow builds and verifies the six glibc/musl wheels for x86_64,
    aarch64 and armv7, runs the bridge and facade compatibility tests, and only
-   then publishes to PyPI. Confirm `0.1.2` exists on PyPI.
+   then publishes to PyPI. Confirm `0.1.3` exists on PyPI.
 2. Publish the integration tag:
 
    ```bash
-   git tag v0.2.2
-   git push origin v0.2.2
+   git tag v0.2.3
+   git push origin v0.2.3
    ```
 
-   `v0.2.2` is the GitHub release HACS/Marketplace installs.
+   `v0.2.3` is the GitHub release HACS/Marketplace installs.
 3. Install/update from HACS or the Marketplace, then restart Home Assistant.
 
 ## Automatic SDK updates
@@ -64,7 +64,7 @@ Release builds are also stored as GitHub Actions artifacts. On a Debian/glibc HA
 Container:
 
 ```bash
-pip install filen_sdk_native-0.1.2-*.whl
+pip install filen_sdk_native-0.1.3-*.whl
 ```
 
 On Home Assistant OS (Alpine/musl), use the `*-musllinux_*.whl` matching the
