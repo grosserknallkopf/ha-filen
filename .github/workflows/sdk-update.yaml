@@ -144,8 +144,10 @@ jobs:
 
           Versions: native \`${NATIVE}\`, integration \`${INTEGRATION}\`.
 
-          Merge, then publish \`native-v${NATIVE}\` before the integration tag.
-          The native release workflow re-runs the same checks before PyPI.
+          Merging this pull request automatically publishes \`filen-sdk-native==${NATIVE}\`
+          to PyPI and creates the \`v${INTEGRATION}\` GitHub release with the upstream
+          \`filen-sdk-rs\` release notes included. The native release workflow re-runs
+          the compatibility checks before publishing.
           EOF
             if ! gh pr create --base "$BASE" --head "$branch" \
               --title "Update filen-rs to ${SHORT}" \

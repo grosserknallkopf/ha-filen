@@ -1,0 +1,115 @@
+name: Auto-release SDK update
+
+on:
+  push:
+    branches: [main]
+
+concurrency:
+  group: auto-release-sdk-update
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  id-token: write
+
+jobs:
+  prepare:
+    name: Prepare SDK release
+    runs-on: ubuntu-latest
+    outputs:
+      should_release: ${{ steps.detect.outputs.should_release }}
+      skip_native: ${{ steps.detect.outputs.skip_native }}
+      native_version: ${{ steps.detect.outputs.native_version }}
+      integration_version: ${{ steps.detect.outputs.integration_version }}
+      native_tag: ${{ steps.detect.outputs.native_tag }}
+      integration_tag: ${{ steps.detect.outputs.integration_tag }}
+      old_rev: ${{ steps.detect.outputs.old_rev }}
+      new_rev: ${{ steps.detect.outputs.new_rev }}
+      old_sdk_version: ${{ steps.detect.outputs.old_sdk_version }}
+      new_sdk_version: ${{ steps.detect.outputs.new_sdk_version }}
+      previous_tag: ${{ steps.detect.outputs.previous_tag }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+      - name: Detect merged SDK update
+        id: detect
+        env:
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: python3 scripts/detect_sdk_update.py
+      - name: Generate SDK release notes
+        if: steps.detect.outputs.should_release == 'true'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OLD_REV: ${{ steps.detect.outputs.old_rev }}
+          NEW_REV: ${{ steps.detect.outputs.new_rev }}
+          OLD_SDK_VERSION: ${{ steps.detect.outputs.old_sdk_version }}
+          NEW_SDK_VERSION: ${{ steps.detect.outputs.new_sdk_version }}
+          NATIVE_VERSION: ${{ steps.detect.outputs.native_version }}
+          INTEGRATION_VERSION: ${{ steps.detect.outputs.integration_version }}
+          PREVIOUS_TAG: ${{ steps.detect.outputs.previous_tag }}
+        run: |
+          python3 scripts/release_notes.py \
+            --old-rev "$OLD_REV" \
+            --new-rev "$NEW_REV" \
+            --old-sdk-version "$OLD_SDK_VERSION" \
+            --new-sdk-version "$NEW_SDK_VERSION" \
+            --native-version "$NATIVE_VERSION" \
+            --integration-version "$INTEGRATION_VERSION" \
+            --previous-tag "$PREVIOUS_TAG" \
+            --output release-notes.md
+      - uses: actions/upload-artifact@v4
+        if: steps.detect.outputs.should_release == 'true'
+        with:
+          name: release-notes
+          path: release-notes.md
+          if-no-files-found: error
+
+  native:
+    name: Publish native bridge
+    needs: prepare
+    if: needs.prepare.outputs.should_release == 'true' && needs.prepare.outputs.skip_native != 'true'
+    uses: ./.github/workflows/release-native.yaml
+    with:
+      publish: true
+
+  release:
+    name: Create integration release
+    needs: [prepare, native]
+    if: |
+      always() &&
+      needs.prepare.outputs.should_release == 'true' &&
+      (needs.native.result == 'success' || needs.native.result == 'skipped')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-notes
+          path: .
+      - name: Ensure native tag exists
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.prepare.outputs.native_tag }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if ! gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${TAG}" >/dev/null 2>&1; then
+            gh api --method POST "repos/${GITHUB_REPOSITORY}/git/refs" \
+              -f ref="refs/tags/${TAG}" -f sha="${SHA}" >/dev/null
+          fi
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.prepare.outputs.integration_tag }}
+          VERSION: ${{ needs.prepare.outputs.integration_version }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          args=(release create "$TAG" --target "$SHA" --title "Filen $TAG" --notes-file release-notes.md)
+          if [[ "$VERSION" =~ (^|[0-9])(b|rc)[0-9]*$ ]]; then
+            args+=(--prerelease)
+          fi
+          gh "${args[@]}"

@@ -48,9 +48,17 @@ gate:
 - the `aiofilen` facade tests against the freshly built wheel
 
 Only if all of that passes does it open a pull request with the new revision and
-the refreshed `Cargo.lock`. Merging is the review step. The native release
-workflow runs the same compatibility job again, so a broken SDK can never be
-published to PyPI.
+the refreshed `Cargo.lock`. Merging is the review step.
+
+After an SDK-update pull request is merged, `.github/workflows/auto-release.yaml`
+detects the changed `filen-rs` revision on `main`. It runs the native release
+workflow first, which repeats the compatibility checks and publishes the matching
+`filen-sdk-native` wheel to PyPI. Only after that succeeds does it create the
+`native-v<version>` tag and the `v<integration>` GitHub release. The release notes
+state which SDK revision was updated and embed the release notes of the new
+`filen-sdk-rs` version (taken from the upstream GitHub release, or generated from
+the upstream commits between the old and new SDK tags when upstream has no
+release entry).
 
 Opening that pull request requires the repository setting **Allow GitHub Actions
 to create and approve pull requests** (Settings → Actions → General → Workflow
